@@ -83,7 +83,7 @@ pipeline {
         stage('Code Build') {
             steps {
                 script {
-                    echo "🔨 Building application..."
+                    echo "Building application..."
                 }
                 
                 dir("${APP_DIR}") {
@@ -93,7 +93,7 @@ pipeline {
                             python3 -m py_compile manage.py
                             find . -name "*.py" -exec python3 -m py_compile {} \;
                         '''
-                        echo "✅ Code build successful - all Python files are valid"
+                        echo "Code build successful - all Python files are valid"
                     }
                 }
             }
@@ -102,7 +102,7 @@ pipeline {
         stage('Setup Environment') {
             steps {
                 script {
-                    echo "📦 Setting up Python virtual environment..."
+                    echo "Setting up Python virtual environment..."
                 }
                 
                 sh '''
@@ -114,7 +114,7 @@ pipeline {
                 '''
                 
                 script {
-                    echo "✅ Environment setup complete"
+                    echo "Environment setup complete"
                 }
             }
         }
@@ -122,7 +122,7 @@ pipeline {
         stage('Unit Tests') {
             steps {
                 script {
-                    echo "🧪 Running unit tests..."
+                    echo "Running unit tests..."
                 }
                 
                 dir("${APP_DIR}") {
@@ -133,7 +133,7 @@ pipeline {
                 }
                 
                 script {
-                    echo "✅ Unit tests passed"
+                    echo "Unit tests passed"
                 }
             }
         }
@@ -143,7 +143,7 @@ pipeline {
                 stage('Pylint') {
                     steps {
                         script {
-                            echo "🔍 Running Pylint analysis..."
+                            echo "Running Pylint analysis..."
                         }
                         
                         dir("${APP_DIR}") {
@@ -158,7 +158,7 @@ pipeline {
                 stage('Flake8') {
                     steps {
                         script {
-                            echo "🔍 Running Flake8 analysis..."
+                            echo "Running Flake8 analysis..."
                         }
                         
                         dir("${APP_DIR}") {
@@ -173,7 +173,7 @@ pipeline {
                 stage('Bandit Security Scan') {
                     steps {
                         script {
-                            echo "🔒 Running Bandit security scan..."
+                            echo "Running Bandit security scan..."
                         }
                         
                         dir("${APP_DIR}") {
@@ -190,7 +190,7 @@ pipeline {
             post {
                 always {
                     script {
-                        echo "📊 Static code analysis completed"
+                        echo "Static code analysis completed"
                         // Publicar reportes si existen
                         publishHTML([
                             reportDir: "${APP_DIR}",
@@ -206,7 +206,7 @@ pipeline {
         stage('Code Coverage') {
             steps {
                 script {
-                    echo "📈 Running code coverage analysis..."
+                    echo "Running code coverage analysis..."
                 }
                 
                 dir("${APP_DIR}") {
@@ -225,10 +225,10 @@ pipeline {
                     def matcher = coverageReport =~ /line-rate="([0-9.]+)"/
                     if (matcher.find()) {
                         def coveragePercent = (matcher.group(1).toFloat() * 100).toInteger()
-                        echo "📊 Code Coverage: ${coveragePercent}%"
+                        echo "Code Coverage: ${coveragePercent}%"
                         
                         if (coveragePercent < Integer.parseInt(COVERAGE_THRESHOLD)) {
-                            error("❌ Code coverage (${coveragePercent}%) is below threshold (${COVERAGE_THRESHOLD}%)")
+                            error("Code coverage (${coveragePercent}%) is below threshold (${COVERAGE_THRESHOLD}%)")
                         }
                     }
                 }
@@ -255,7 +255,7 @@ pipeline {
         stage('Docker Build') {
             steps {
                 script {
-                    echo "🐳 Building Docker image..."
+                    echo "Building Docker image..."
                 }
                 
                 script {
@@ -266,7 +266,7 @@ pipeline {
                     imageTag += "/${IMAGE_NAME}:${IMAGE_TAG}"
                     
                     env.FULL_IMAGE_NAME = imageTag
-                    echo "📦 Image will be tagged as: ${env.FULL_IMAGE_NAME}"
+                    echo "Image will be tagged as: ${env.FULL_IMAGE_NAME}"
                 }
                 
                 dir("${PROJECT_ROOT}") {
@@ -280,7 +280,7 @@ pipeline {
                                 .
                         """
                         
-                        echo "✅ Docker image built successfully: ${env.FULL_IMAGE_NAME}"
+                        echo "Docker image built successfully: ${env.FULL_IMAGE_NAME}"
                     }
                 }
             }
@@ -297,7 +297,7 @@ pipeline {
             
             steps {
                 script {
-                    echo "📤 Pushing Docker image to registry..."
+                    echo "Pushing Docker image to registry..."
                 }
                 
                 script {
@@ -308,14 +308,14 @@ pipeline {
                     )]) {
                         if (DOCKER_REGISTRY.contains('amazonaws.com')) {
                             // AWS ECR
-                            echo "🔐 Logging in to AWS ECR..."
+                            echo "Logging in to AWS ECR..."
                             sh """
                                 aws ecr get-login-password --region ${AWS_REGION} | \
                                 docker login --username AWS --password-stdin ${DOCKER_REGISTRY}
                             """
                         } else {
                             // Docker Hub u otro registry
-                            echo "🔐 Logging in to Docker registry..."
+                            echo "Logging in to Docker registry..."
                             sh """
                                 echo \${DOCKER_PASS} | docker login ${DOCKER_REGISTRY} -u \${DOCKER_USER} --password-stdin
                             """
@@ -326,7 +326,7 @@ pipeline {
                             docker push ${env.FULL_IMAGE_NAME}
                         """
                         
-                        echo "✅ Docker image pushed successfully: ${env.FULL_IMAGE_NAME}"
+                        echo "Docker image pushed successfully: ${env.FULL_IMAGE_NAME}"
                     }
                 }
             }
@@ -335,7 +335,7 @@ pipeline {
         stage('Vulnerability Scan') {
             steps {
                 script {
-                    echo "🔒 Running vulnerability scan on Docker image..."
+                    echo "Running vulnerability scan on Docker image..."
                 }
                 
                 script {
@@ -346,14 +346,14 @@ pipeline {
                     ).trim()
                     
                     if (trivyAvailable != 'not-found') {
-                        echo "🔍 Using Trivy for vulnerability scanning..."
+                        echo "Using Trivy for vulnerability scanning..."
                         sh """
                             trivy image --exit-code 0 --severity HIGH,CRITICAL --format table ${env.FULL_IMAGE_NAME} || true
                             trivy image --exit-code 0 --severity HIGH,CRITICAL --format json -o trivy-report.json ${env.FULL_IMAGE_NAME} || true
                         """
                     } else {
-                        echo "⚠️  Trivy not available, skipping vulnerability scan"
-                        echo "💡 Install Trivy for vulnerability scanning: https://github.com/aquasecurity/trivy"
+                        echo "Trivy not available, skipping vulnerability scan"
+                        echo "Install Trivy for vulnerability scanning: https://github.com/aquasecurity/trivy"
                     }
                 }
             }
@@ -514,7 +514,7 @@ pipeline {
     post {
         always {
             script {
-                echo "🧹 Cleaning up..."
+                echo "Cleaning up..."
                 // Limpiar imágenes Docker locales para ahorrar espacio
                 sh """
                     docker image prune -f || true
@@ -524,22 +524,22 @@ pipeline {
         
         success {
             script {
-                echo "✅ Pipeline completed successfully!"
-                echo "📦 Image: ${env.FULL_IMAGE_NAME ?: 'N/A'}"
-                echo "☸️  Namespace: ${env.K8S_NAMESPACE ?: 'N/A'}"
+                echo "Pipeline completed successfully!"
+                echo "Image: ${env.FULL_IMAGE_NAME ?: 'N/A'}"
+                echo "Namespace: ${env.K8S_NAMESPACE ?: 'N/A'}"
             }
         }
         
         failure {
             script {
-                echo "❌ Pipeline failed!"
+                echo "Pipeline failed!"
                 // Enviar notificaciones si es necesario
             }
         }
         
         unstable {
             script {
-                echo "⚠️  Pipeline completed with warnings"
+                echo "Pipeline completed with warnings"
             }
         }
     }

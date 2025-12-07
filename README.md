@@ -1,103 +1,32 @@
 # Solution - DevOps Pipeline & Infrastructure
 
-Este directorio contiene toda la infraestructura, configuración y pipelines para el despliegue de la aplicación Django en Kubernetes.
+Infraestructura y pipeline CI/CD para desplegar la aplicación Django en Kubernetes.
 
-## 📑 Índice
+## Índice
 
-- [Estructura del Proyecto](#-estructura-del-proyecto)
-- [Inicio Rápido](#-inicio-rápido)
-- [Docker](#-docker)
-- [Kubernetes](#️-kubernetes)
-- [CI/CD Pipeline (Jenkins)](#-cicd-pipeline-jenkins)
-- [Infraestructura como Código (Terraform)](#️-infraestructura-como-código-terraform)
-- [Operaciones Comunes](#️-operaciones-comunes)
-- [Seguridad](#-seguridad)
-- [Monitoreo y Health Checks](#-monitoreo-y-health-checks)
-- [Troubleshooting](#-troubleshooting)
-- [Notas Adicionales](#-notas-adicionales)
 
-## 📁 Estructura del Proyecto
-
-```
-solution/
-├── README.md                    # Este archivo
-├── Dockerfile                   # Imagen Docker multi-stage para la aplicación
-├── Jenkinsfile                  # Pipeline CI/CD completo
-├── requirements-dev.txt         # Dependencias de desarrollo (testing, linting, etc.)
-│
-├── k8s/                         # Manifiestos de Kubernetes
-│   ├── namespace.yaml           # Namespace principal
-│   ├── configmap.yaml           # ConfigMap con variables de entorno
-│   ├── secret.yaml              # Secret con credenciales sensibles
-│   ├── deployment.yaml          # Deployment principal
-│   ├── deployment.yaml.local    # Deployment para entorno local (minikube/kind)
-│   ├── service.yaml             # Service para exponer la aplicación
-│   ├── ingress.yaml             # Ingress para routing HTTP/HTTPS
-│   ├── hpa.yaml                 # Horizontal Pod Autoscaler
-│   ├── rbac.yaml                # Roles y permisos RBAC
-│   ├── service_account.yaml     # Service Account para pods
-│   ├── network_policy.yaml      # Network policies de seguridad
-│   ├── pdb.yaml                 # Pod Disruption Budget
-│   ├── limit_range.yaml         # Límites de recursos por namespace
-│   ├── resource_quota.yaml      # Cuotas de recursos
-│   ├── affinity.yaml            # Reglas de afinidad de pods
-│   ├── pod_security_standards.yaml # Estándares de seguridad de pods
-│   │
-│   ├── dev/                     # Configuración para ambiente DEV
-│   │   ├── namespace.yaml
-│   │   ├── configmap.yaml
-│   │   ├── deployment.yaml
-│   │   ├── hpa.yaml
-│   │   ├── rbac.yaml
-│   │   ├── service_account.yaml
-│   │   ├── limit_range.yaml
-│   │   └── resource_quota.yaml
-│   │
-│   ├── int/                     # Configuración para ambiente INTEGRACIÓN
-│   │   └── ... (misma estructura que dev/)
-│   │
-│   └── prod/                    # Configuración para ambiente PRODUCCIÓN
-│       └── ... (misma estructura que dev/)
-│
-└── terraform/                   # Infraestructura como Código (IaC)
-    ├── README.md                # Documentación de Terraform
-    ├── backend.tf.example        # Ejemplo de configuración de backend
-    ├── modules/                  # Módulos reutilizables
-    │   ├── vpc/                  # Módulo de VPC
-    │   └── eks-cluster/          # Módulo de cluster EKS
-    └── environments/             # Configuración por ambiente
-        ├── dev/                  # Ambiente de desarrollo
-        ├── int/                  # Ambiente de integración
-        └── prod/                 # Ambiente de producción
-```
-
-## 🚀 Inicio Rápido
+## Inicio Rápido
 
 ### Prerrequisitos
 
-- **Docker** 20.10+
-- **kubectl** 1.28+
-- **Python** 3.11+
-- **Terraform** 1.5+ (opcional, solo para IaC)
-- **AWS CLI** (opcional, solo para EKS)
-- **Jenkins** 2.400+ (opcional, para CI/CD)
+- Docker 20.10+
+- kubectl 1.28+
+- Python 3.11+
+- Terraform 1.5+ (solo si usas IaC)
+- AWS CLI (solo si usas EKS)
+- Jenkins 2.400+ (solo si usas CI/CD)
 
-### Setup Local con Minikube
+### Local con Minikube
 
 ```bash
-# 1. Iniciar minikube
 minikube start
-
-# 2. Configurar kubectl
 kubectl config use-context minikube
 
-# 3. Construir la imagen Docker
+# Build y carga de imagen
 docker build -f solution/Dockerfile -t devsu-demo-devops-python:latest .
-
-# 4. Cargar la imagen en minikube
 minikube image load devsu-demo-devops-python:latest
 
-# 5. Desplegar la aplicación
+# Deploy
 kubectl apply -f solution/k8s/namespace.yaml
 kubectl apply -f solution/k8s/secret.yaml
 kubectl apply -f solution/k8s/configmap.yaml
@@ -105,32 +34,28 @@ kubectl apply -f solution/k8s/deployment.yaml.local
 kubectl apply -f solution/k8s/service.yaml
 ```
 
-### Setup en AWS EKS
+### AWS EKS
 
 ```bash
-# 1. Verificar credenciales de AWS
+# Verificar credenciales
 aws sts get-caller-identity
 
-# 2. Desplegar infraestructura con Terraform
+# Desplegar infraestructura
 cd solution/terraform/environments/dev
-terraform init
-terraform plan
-terraform apply
+terraform init && terraform apply
 
-# 3. Obtener el nombre del cluster desde Terraform
+# Configurar kubectl
 export CLUSTER_NAME=$(terraform output -raw eks_cluster_name)
 export AWS_REGION=$(terraform output -raw aws_region)
-
-# 4. Configurar kubectl para EKS
 aws eks update-kubeconfig --name $CLUSTER_NAME --region $AWS_REGION
 
-# 5. Construir y subir la imagen a ECR
+# Build y push a ECR
 export ECR_REPO=$(terraform output -raw ecr_repository_url)
 aws ecr get-login-password --region $AWS_REGION | docker login --username AWS --password-stdin $ECR_REPO
 docker build -f ../../Dockerfile -t $ECR_REPO:latest ../../..
 docker push $ECR_REPO:latest
 
-# 6. Desplegar la aplicación
+# Deploy
 kubectl apply -f ../../k8s/namespace.yaml
 kubectl apply -f ../../k8s/secret.yaml
 kubectl apply -f ../../k8s/dev/configmap.yaml
@@ -139,22 +64,21 @@ kubectl apply -f ../../k8s/service.yaml
 kubectl apply -f ../../k8s/ingress.yaml
 ```
 
-## 📦 Docker
+## Docker
 
-### Construir la Imagen
+### Build
 
 ```bash
-# Desde el directorio raíz del proyecto (devsu/)
 docker build -f solution/Dockerfile -t devsu-demo-devops-python:latest .
 ```
 
-### Características de la Imagen
+### Características
 
-- **Multi-stage build**: Imagen final optimizada (~150MB)
-- **Usuario no-root**: Ejecuta como usuario `appuser` (UID 1000)
-- **Health check**: Endpoint `/api/health/` para monitoreo
-- **Variables de entorno**: Configurables via ConfigMap/Secret
-- **Migraciones automáticas**: Se ejecutan al iniciar el contenedor
+- Multi-stage build (~150MB final)
+- Usuario no-root (`appuser`, UID 1000)
+- Health check en `/api/health/`
+- Migraciones automáticas al iniciar
+- Variables de entorno vía ConfigMap/Secret
 
 ### Variables de Entorno
 
@@ -166,314 +90,295 @@ docker build -f solution/Dockerfile -t devsu-demo-devops-python:latest .
 | `ALLOWED_HOSTS` | Hosts permitidos | `*` |
 | `DJANGO_LOG_LEVEL` | Nivel de logging | `INFO` |
 
-## ☸️ Kubernetes
+## Kubernetes
 
-### Despliegue Manual
-
-#### 1. Crear Namespace
+### Deploy Manual
 
 ```bash
+# 1. Namespace
 kubectl apply -f k8s/namespace.yaml
-```
 
-#### 2. Crear ConfigMap y Secret
-
-```bash
-# Editar secret.yaml con tus valores antes de aplicar
+# 2. ConfigMap y Secret (editar secret.yaml antes)
 kubectl apply -f k8s/secret.yaml
 kubectl apply -f k8s/configmap.yaml
-```
 
-#### 3. Desplegar la Aplicación
-
-```bash
-# Para ambiente local
+# 3. Deploy
+# Local
 kubectl apply -f k8s/deployment.yaml.local
 
-# Para ambiente específico (dev/int/prod)
+# Ambiente específico
 kubectl apply -f k8s/dev/deployment.yaml
 kubectl apply -f k8s/service.yaml
 kubectl apply -f k8s/ingress.yaml
-```
 
-#### 4. Verificar el Despliegue
-
-```bash
-# Ver pods
+# 4. Verificar
 kubectl get pods -n devsu-app
-
-# Ver logs
 kubectl logs -f deployment/devsu-app -n devsu-app
-
-# Verificar health
-kubectl get endpoints -n devsu-app
 ```
 
-### Recursos de Kubernetes Incluidos
+### Recursos Incluidos
 
-- **Deployment**: 2 réplicas con rolling updates
-- **Service**: ClusterIP para acceso interno
-- **Ingress**: Routing HTTP/HTTPS (requiere Ingress Controller)
-- **HPA**: Auto-escalado basado en CPU/memoria
-- **ConfigMap**: Variables de entorno no sensibles
-- **Secret**: Credenciales y datos sensibles
-- **RBAC**: Roles y permisos para Service Account
-- **Network Policy**: Políticas de red para seguridad
-- **Pod Disruption Budget**: Garantiza disponibilidad durante updates
-- **Limit Range**: Límites de recursos por namespace
-- **Resource Quota**: Cuotas de recursos por namespace
+- **Deployment**: 2 réplicas, rolling updates
+- **Service**: ClusterIP
+- **Ingress**: HTTP/HTTPS (requiere Ingress Controller)
+- **HPA**: Auto-escalado (CPU/memoria, 2-10 pods)
+- **ConfigMap/Secret**: Variables de entorno
+- **RBAC**: Roles y permisos
+- **Network Policy**: Políticas de red
+- **Pod Disruption Budget**: Disponibilidad durante updates
+- **Limit Range / Resource Quota**: Límites por namespace
 
 ### Escalamiento
 
 ```bash
-# Escalamiento manual
+# Manual
 kubectl scale deployment devsu-app --replicas=5 -n devsu-app
 
-# El HPA escala automáticamente según:
-# - CPU > 70%: escala hacia arriba
-# - CPU < 30%: escala hacia abajo
-# - Min: 2 pods, Max: 10 pods
+# Automático (HPA)
+# CPU > 70%: escala arriba
+# CPU < 30%: escala abajo
+# Rango: 2-10 pods
 ```
 
-## 🔄 CI/CD Pipeline (Jenkins)
+## CI/CD Pipeline
 
-### Configuración del Pipeline
+El `Jenkinsfile` ejecuta estos stages:
 
-El `Jenkinsfile` implementa un pipeline completo con los siguientes stages:
+1. **Checkout**: Código del repo
+2. **Code Build**: Validación sintaxis Python
+3. **Setup Environment**: venv + dependencias
+4. **Unit Tests**: Tests de Django
+5. **Static Analysis**: Pylint, Flake8, Bandit
+6. **Code Coverage**: Mínimo 70%
+7. **Docker Build**: Construcción de imagen
+8. **Docker Push**: Push al registry (solo main/develop/master)
+9. **Vulnerability Scan**: Trivy (opcional)
+10. **Kubernetes Deployment**: Deploy automático
 
-1. **Checkout**: Obtiene el código del repositorio
-2. **Code Build**: Valida la sintaxis del código Python
-3. **Setup Environment**: Crea venv e instala dependencias
-4. **Unit Tests**: Ejecuta tests unitarios de Django
-5. **Static Code Analysis**: 
-   - Pylint (calidad de código)
-   - Flake8 (estilo de código)
-   - Bandit (análisis de seguridad)
-6. **Code Coverage**: Genera reporte de cobertura (mínimo 70%)
-7. **Docker Build**: Construye la imagen Docker
-8. **Docker Push**: Hace push al registry (solo en main/develop/master)
-9. **Vulnerability Scan**: Escanea la imagen con Trivy (opcional)
-10. **Kubernetes Deployment**: Despliega en Kubernetes
+### Setup Jenkins
 
-### Setup en Jenkins
+#### Plugins Requeridos
 
-#### 1. Instalar Plugins Requeridos
+Pipeline, Docker Pipeline, Kubernetes, Credentials Binding, HTML Publisher, Cobertura, AnsiColor, Timestamps
 
-- Pipeline
-- Docker Pipeline
-- Kubernetes
-- Credentials Binding
-- HTML Publisher
-- Cobertura
-- AnsiColor
-- Timestamps
+#### Credenciales
 
-#### 2. Configurar Credenciales
-
-**Docker Registry** (ID: `docker-credentials`):
+**Docker Registry** (`docker-credentials`):
 - Tipo: Username with password
-- Username: Tu usuario de Docker Hub o `AWS` para ECR
+- Username: Usuario Docker Hub o `AWS` para ECR
 - Password: Token de acceso
 
-**Kubernetes** (ID: `kubeconfig-credentials`):
+**Kubernetes** (`kubeconfig-credentials`):
 - Tipo: Secret file
-- File: Contenido del archivo `kubeconfig`
+- File: Contenido de `kubeconfig`
 
-#### 3. Configurar Variables de Entorno
+#### Variables Globales
 
 En Jenkins > Manage Jenkins > Configure System > Global properties:
 
-| Variable | Valor Ejemplo | Descripción |
-|----------|---------------|-------------|
-| `DOCKER_REGISTRY` | `docker.io` o `730335471637.dkr.ecr.us-east-1.amazonaws.com` | Registry de Docker |
-| `DOCKER_USERNAME` | `tu-usuario` | Usuario de Docker Hub |
-| `IMAGE_NAME` | `devsu-demo-devops-python` | Nombre de la imagen |
-| `K8S_NAMESPACE` | `devsu-app` | Namespace de Kubernetes |
-| `AWS_REGION` | `us-east-1` | Región de AWS (si usa ECR) |
-| `COVERAGE_THRESHOLD` | `70` | Umbral mínimo de cobertura (%) |
+| Variable | Ejemplo | Descripción |
+|----------|---------|-------------|
+| `DOCKER_REGISTRY` | `docker.io` o `*.dkr.ecr.us-east-1.amazonaws.com` | Registry |
+| `DOCKER_USERNAME` | `tu-usuario` | Usuario Docker Hub |
+| `IMAGE_NAME` | `devsu-demo-devops-python` | Nombre imagen |
+| `K8S_NAMESPACE` | `devsu-app` | Namespace K8s |
+| `AWS_REGION` | `us-east-1` | Región AWS |
+| `COVERAGE_THRESHOLD` | `70` | Cobertura mínima (%) |
 
-#### 4. Crear el Pipeline Job
+#### Crear Pipeline
 
-**Opción A: Pipeline desde SCM (Recomendado)**
-
-1. Crear nuevo item > Pipeline
+**Opción A: Pipeline desde SCM** (recomendado)
+1. Nuevo item > Pipeline
 2. Pipeline definition > "Pipeline script from SCM"
 3. SCM: Git
-4. Repository URL: URL del repositorio
+4. Repository URL: URL del repo
 5. Script Path: `solution/Jenkinsfile`
 
 **Opción B: Multibranch Pipeline**
-
-1. Crear nuevo item > Multibranch Pipeline
-2. Configurar repositorio Git
+1. Nuevo item > Multibranch Pipeline
+2. Configurar repo Git
 3. El Jenkinsfile se detecta automáticamente
 
 ### Comportamiento por Branch
 
-- **main/master/develop**: Ejecuta todos los stages incluyendo push y deployment
-- **feature/*, pull requests**: Solo build, tests, análisis y build de imagen (sin push ni deployment)
+- **main/master/develop**: Todos los stages (incluye push y deployment)
+- **feature/*, PRs**: Solo build, tests, análisis y build de imagen
 
-### Despliegue Automático por Ambiente
+### Deploy Automático por Ambiente
 
-El pipeline selecciona automáticamente los manifiestos según el branch:
+El pipeline selecciona manifiestos según el branch:
 
-- **develop/dev**: Usa `k8s/dev/` → Namespace: `devsu-app-dev`
-- **int**: Usa `k8s/int/` → Namespace: `devsu-app-int`
-- **main/master**: Usa `k8s/prod/` → Namespace: `devsu-app-prod`
+- **develop/dev**: `k8s/dev/` → Namespace: `devsu-app-dev`
+- **int**: `k8s/int/` → Namespace: `devsu-app-int`
+- **main/master**: `k8s/prod/` → Namespace: `devsu-app-prod`
 
-## 🏗️ Infraestructura como Código (Terraform)
+### Diagrama: Conexión Jenkins → AWS EKS
+
+```mermaid
+graph TB
+    subgraph Jenkins["Jenkins Server"]
+        Pipeline["Jenkinsfile Pipeline"]
+        Creds["Credentials Store<br/>aws-credentials"]
+        DockerCreds["Docker Credentials<br/>docker-credentials"]
+    end
+    
+    subgraph AWS["AWS Cloud"]
+        AccessKey["AWS IAM<br/>Access Key ID<br/>Secret Access Key"]
+        
+        subgraph EKS["Amazon EKS"]
+            Cluster["EKS Cluster<br/>devsu-env-eks-cluster"]
+            Namespace["Namespace<br/>devsu-app-env"]
+            Deployment["Deployment<br/>devsu-app"]
+            Pods["Pods"]
+        end
+        
+        Registry["ECR Registry<br/>Imagen Docker"]
+    end
+    
+    Pipeline -->|"1. Usa credenciales"| Creds
+    Creds -->|"2. Autentica"| AccessKey
+    AccessKey -->|"3. AWS CLI"| Cluster
+    AccessKey -->|"4. Login ECR"| Registry
+    
+    Pipeline -->|"5. Build & Push"| DockerCreds
+    DockerCreds -->|"6. Push imagen"| Registry
+    
+    Pipeline -->|"7. aws eks update-kubeconfig"| Cluster
+    Cluster -->|"8. kubectl apply"| Namespace
+    Namespace -->|"9. Deploy"| Deployment
+    Deployment -->|"10. Crea"| Pods
+    
+    Registry -->|"11. Pull imagen"| Pods
+    
+    style Jenkins fill:#2496ed,color:#fff
+    style AWS fill:#ff9900,color:#fff
+    style EKS fill:#7b2ff7,color:#fff
+    style Registry fill:#7b2ff7,color:#fff
+```
+
+
+
+**Comandos clave en el pipeline:**
+
+```bash
+# Autenticación AWS
+export AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
+export AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
+export AWS_DEFAULT_REGION=${AWS_REGION}
+
+# Configurar kubectl para EKS
+aws eks update-kubeconfig --name ${clusterName} --region ${AWS_REGION}
+
+# Deploy
+kubectl apply -f ${manifestsPath}/deployment.yaml
+kubectl set image deployment/devsu-app devsu-app=${IMAGE_NAME} -n ${K8S_NAMESPACE}
+```
+
+## Terraform
 
 ### Arquitectura
 
-Cada ambiente tiene su propia VPC y cluster EKS completamente aislados:
+Cada ambiente tiene VPC y cluster EKS aislados:
 
 - **Dev**: VPC `devsu-dev-vpc` (10.0.0.0/16) + EKS `devsu-dev-eks-cluster`
 - **Int**: VPC `devsu-int-vpc` (10.1.0.0/16) + EKS `devsu-int-eks-cluster`
 - **Prod**: VPC `devsu-prod-vpc` (10.2.0.0/16) + EKS `devsu-prod-eks-cluster`
 
-### Desplegar Infraestructura
+### Deploy
 
 ```bash
 # Desarrollo
 cd terraform/environments/dev
-terraform init
-terraform plan
-terraform apply
+terraform init && terraform plan && terraform apply
 
 # Integración
 cd terraform/environments/int
-terraform init
-terraform plan
-terraform apply
+terraform init && terraform plan && terraform apply
 
 # Producción
 cd terraform/environments/prod
-terraform init
-terraform plan
-terraform apply
+terraform init && terraform plan && terraform apply
 ```
 
-### Ver Documentación Completa
 
-Ver [terraform/README.md](terraform/README.md) para documentación detallada de Terraform.
+## Operaciones Comunes
 
-## 🛠️ Operaciones Comunes
-
-### Construir Imagen Docker
+### Health Check
 
 ```bash
-# Desde el directorio raíz del proyecto
-docker build -f solution/Dockerfile -t devsu-demo-devops-python:latest .
-```
-
-### Verificar Estado de la Aplicación
-
-```bash
-# Health check endpoint
 curl http://localhost:8000/api/health/
-
-# En Kubernetes
 kubectl get pods -n devsu-app
 kubectl logs -f deployment/devsu-app -n devsu-app
-kubectl get events -n devsu-app --sort-by='.lastTimestamp'
 ```
 
-### Rollback de Deployment
+### Rollback
 
 ```bash
-# Ver historial de deployments
+# Historial
 kubectl rollout history deployment/devsu-app -n devsu-app
 
-# Rollback a versión anterior
+# Rollback anterior
 kubectl rollout undo deployment/devsu-app -n devsu-app
 
-# Rollback a versión específica
+# Rollback específico
 kubectl rollout undo deployment/devsu-app -n devsu-app --to-revision=2
 ```
 
-### Limpiar Recursos
+### Limpiar
 
 ```bash
-# Eliminar namespace (elimina todos los recursos dentro)
+# Namespace completo
 kubectl delete namespace devsu-app
 
-# Eliminar recursos específicos
+# Recursos específicos
 kubectl delete deployment devsu-app -n devsu-app
 kubectl delete service devsu-app -n devsu-app
 
-# Limpiar imágenes Docker locales
+# Imágenes Docker
 docker image prune -f
 docker rmi devsu-demo-devops-python:latest
 
-# Destruir infraestructura con Terraform
+# Infraestructura
 cd solution/terraform/environments/dev
 terraform destroy
 ```
 
-### Verificar Estado de Infraestructura
+### Verificar Estado
 
 ```bash
-# Verificar credenciales AWS
+# AWS
 aws sts get-caller-identity
+aws eks list-clusters --region us-east-1
 
-# Ver estado de Terraform
+# Terraform
 cd solution/terraform/environments/dev
 terraform state list
 terraform show
 
-# Ver clusters EKS
-aws eks list-clusters --region us-east-1
-
-# Verificar conexión a Kubernetes
+# Kubernetes
 kubectl cluster-info
 kubectl get nodes
-```
-
-## 🔒 Seguridad
-
-### Buenas Prácticas Implementadas
-
-1. **Imagen Docker**:
-   - Usuario no-root
-   - Multi-stage build (imagen mínima)
-   - Health checks
-   - Sin privilegios elevados
-
-2. **Kubernetes**:
-   - Pod Security Standards
-   - Network Policies
-   - RBAC con mínimos privilegios
-   - Secrets en lugar de ConfigMaps para datos sensibles
-   - Resource limits y quotas
-
-3. **Pipeline**:
-   - Análisis estático de código (Bandit)
-   - Escaneo de vulnerabilidades (Trivy)
-   - Credenciales almacenadas de forma segura
-   - No expone secrets en logs
-
-## 📊 Monitoreo y Health Checks
-
-### Health Check Endpoint
-
-La aplicación expone un endpoint de health check:
-
-```bash
-curl http://localhost:8000/api/health/
-```
-
-### Verificar Estado en Kubernetes
-
-```bash
-# Ver estado de pods
-kubectl get pods -n devsu-app
-
-# Ver eventos
 kubectl get events -n devsu-app --sort-by='.lastTimestamp'
-
-# Ver logs
-kubectl logs -f deployment/devsu-app -n devsu-app
-
-# Ver métricas (requiere metrics-server)
-kubectl top pods -n devsu-app
+kubectl top pods -n devsu-app  # requiere metrics-server
 ```
+
+## Seguridad
+
+### Imagen Docker
+- Usuario no-root
+- Multi-stage build (imagen mínima)
+- Health checks
+- Sin privilegios elevados
+
+### Kubernetes
+- Pod Security Standards
+- Network Policies
+- RBAC con mínimos privilegios
+- Secrets para datos sensibles (no ConfigMaps)
+- Resource limits y quotas
+
+### Pipeline
+- Análisis estático (Bandit)
+- Escaneo de vulnerabilidades (Trivy)
+- Credenciales seguras
+- No expone secrets en logs

@@ -1,0 +1,25 @@
+# Pod Security Standards (PSA) Labels
+# These labels enforce security policies at the namespace level
+# Kubernetes 1.23+ uses Pod Security Admission (PSA) to enforce these standards
+#
+# Levels:
+# - privileged: No restrictions (not recommended for production)
+# - baseline: Minimal restrictions, prevents known privilege escalations
+# - restricted: Heavily restricted, follows current pod security best practices
+#
+# Modes:
+# - enforce: Pods that violate the policy are rejected
+# - audit: Violations are logged but pods are allowed
+# - warn: Violations trigger a user-facing warning but pods are allowed
+
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: devsu-app
+  labels:
+    # Pod Security Standards - using "baseline" for balance between security and compatibility
+    # For production, consider using "restricted" for maximum security
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+    app: devsu-app

@@ -1,0 +1,14 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: devsu-app-pdb
+  namespace: devsu-app
+  labels:
+    app: devsu-app
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: devsu-app
+  # Unhealthy pod eviction policy
+  unhealthyPodEvictionPolicy: IfHealthyBudget

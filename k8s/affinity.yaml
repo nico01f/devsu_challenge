@@ -1,0 +1,37 @@
+# Pod Affinity and Anti-Affinity Rules
+# This file can be included in deployments to ensure pods are distributed across nodes
+# For high availability, use pod anti-affinity to spread pods across different nodes
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: devsu-app
+  # Note: This is a template - copy the affinity section to your actual deployment
+  # and adjust namespace accordingly
+spec:
+  template:
+    spec:
+      affinity:
+        # Pod Anti-Affinity: Prefer pods on different nodes
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              labelSelector:
+                matchExpressions:
+                - key: app
+                  operator: In
+                  values:
+                  - devsu-app
+              topologyKey: kubernetes.io/hostname
+        # Node Affinity: Prefer nodes with specific labels (optional)
+        # Uncomment and adjust if you have specific node requirements
+        # nodeAffinity:
+        #   preferredDuringSchedulingIgnoredDuringExecution:
+        #   - weight: 50
+        #     preference:
+        #       matchExpressions:
+        #       - key: node-type
+        #         operator: In
+        #         values:
+        #         - compute-optimized

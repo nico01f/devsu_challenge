@@ -1,0 +1,50 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: devsu-app-network-policy
+  namespace: devsu-app
+  labels:
+    app: devsu-app
+spec:
+  podSelector:
+    matchLabels:
+      app: devsu-app
+  policyTypes:
+  - Ingress
+  - Egress
+  ingress:
+  # Allow ingress from ingress controller
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          name: ingress-nginx
+    ports:
+    - protocol: TCP
+      port: 8000
+  # Allow ingress from same namespace
+  - from:
+    - podSelector:
+        matchLabels:
+          app: devsu-app
+    ports:
+    - protocol: TCP
+      port: 8000
+  egress:
+  # Allow DNS resolution
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          name: kube-system
+    ports:
+    - protocol: UDP
+      port: 53
+  # Allow HTTPS for external API calls (if needed)
+  - to: []
+    ports:
+    - protocol: TCP
+      port: 443
+  # Allow HTTP for external API calls (if needed)
+  - to: []
+    ports:
+    - protocol: TCP
+      port: 80

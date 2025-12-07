@@ -1,0 +1,112 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: devsu-app
+  namespace: devsu-app-dev
+  labels:
+    app: devsu-app
+    environment: dev
+    version: v1
+spec:
+  # Single replica for dev (cost optimization)
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: devsu-app
+  template:
+    metadata:
+      labels:
+        app: devsu-app
+        environment: dev
+        version: v1
+    spec:
+      serviceAccountName: devsu-app-sa
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop:
+            - ALL
+      containers:
+      - name: devsu-app
+        # TODO: Replace YOUR_DOCKER_USERNAME with your actual Docker Hub username
+        image: docker.io/YOUR_DOCKER_USERNAME/devsu-demo-devops-python:latest
+        imagePullPolicy: Always
+        ports:
+        - containerPort: 8000
+          name: http
+          protocol: TCP
+        env:
+        - name: DJANGO_SECRET_KEY
+          valueFrom:
+            secretKeyRef:
+              name: devsu-app-secret
+              key: DJANGO_SECRET_KEY
+        - name: DEBUG
+          valueFrom:
+            configMapKeyRef:
+              name: devsu-app-config
+              key: DEBUG
+        - name: DATABASE_NAME
+          valueFrom:
+            configMapKeyRef:
+              name: devsu-app-config
+              key: DATABASE_NAME
+        - name: ALLOWED_HOSTS
+          valueFrom:
+            configMapKeyRef:
+              name: devsu-app-config
+              key: ALLOWED_HOSTS
+        - name: DJANGO_LOG_LEVEL
+          valueFrom:
+            configMapKeyRef:
+              name: devsu-app-config
+              key: DJANGO_LOG_LEVEL
+        resources:
+          # Smaller resources for dev
+          requests:
+            cpu: 50m
+            memory: 128Mi
+          limits:
+            cpu: 250m
+            memory: 256Mi
+        livenessProbe:
+          httpGet:
+            path: /api/health/
+            port: 8000
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+          successThreshold: 1
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /api/health/
+            port: 8000
+          initialDelaySeconds: 10
+          periodSeconds: 5
+          timeoutSeconds: 3
+          successThreshold: 1
+          failureThreshold: 3
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: false
+          runAsNonRoot: true
+          runAsUser: 1000
+          capabilities:
+            drop:
+              - ALL
+        volumeMounts:
+        - name: data-volume
+          mountPath: /app/data
+      volumes:
+      - name: data-volume
+        emptyDir: {}
+      restartPolicy: Always

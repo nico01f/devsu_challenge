@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: devsu-app-config
+  namespace: devsu-app-prod
+  labels:
+    app: devsu-app
+    environment: prod
+data:
+  DEBUG: "False"  # Never debug in production
+  DATABASE_NAME: "/app/data/db.sqlite3"
+  LANGUAGE_CODE: "en-us"
+  TIME_ZONE: "UTC"
+  ALLOWED_HOSTS: "localhost,127.0.0.1,*"
+  DJANGO_LOG_LEVEL: "WARNING"  # Less verbose logging in prod
+  APP_PORT: "8000"
+  WORKERS: "4"  # More workers for production load

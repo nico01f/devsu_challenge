@@ -1,0 +1,46 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: devsu-app-role
+  namespace: devsu-app
+  labels:
+    app: devsu-app
+rules:
+  # Allow pods to read their own status
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  # Allow pods to read services (for service discovery)
+  - apiGroups: [""]
+    resources: ["services"]
+    verbs: ["get", "list"]
+  # Allow pods to read endpoints (for service discovery)
+  - apiGroups: [""]
+    resources: ["endpoints"]
+    verbs: ["get", "list"]
+  # Allow pods to read configmaps in the same namespace
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "list"]
+    resourceNames: ["devsu-app-config"]
+  # Allow pods to read secrets in the same namespace
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "list"]
+    resourceNames: ["devsu-app-secret"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: devsu-app-rolebinding
+  namespace: devsu-app
+  labels:
+    app: devsu-app
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: devsu-app-role
+subjects:
+  - kind: ServiceAccount
+    name: devsu-app-sa
+    namespace: devsu-app

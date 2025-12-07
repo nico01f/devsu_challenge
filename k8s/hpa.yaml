@@ -1,0 +1,49 @@
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: devsu-app-hpa
+  namespace: devsu-app
+  labels:
+    app: devsu-app
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: devsu-app
+  minReplicas: 2  # Mínimo 2 para HA
+  maxReplicas: 10  # Máximo 10, ajustar según carga esperada
+  # Probé con más pero no es necesario por ahora
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 70  # Escalar cuando CPU > 70%
+        # 70% es un buen balance, no muy agresivo ni muy conservador
+  - type: Resource
+    resource:
+      name: memory
+      target:
+        type: Utilization
+        averageUtilization: 80  # Escalar cuando memoria > 80%
+        # Memoria puede ser más alta antes de escalar
+  behavior:
+    scaleDown:
+      # Escalar hacia abajo más lento para evitar cambios bruscos
+      stabilizationWindowSeconds: 300  # 5 minutos de estabilización
+      policies:
+      - type: Percent
+        value: 50  # Reducir máximo 50% a la vez
+        periodSeconds: 60
+    scaleUp:
+      # Escalar hacia arriba más rápido para responder a picos
+      stabilizationWindowSeconds: 0  # Sin espera para escalar arriba
+      policies:
+      - type: Percent
+        value: 100  # Puede duplicar pods
+        periodSeconds: 30
+      - type: Pods
+        value: 2  # O agregar 2 pods a la vez
+        periodSeconds: 30
+      selectPolicy: Max  # Usar el máximo de las políticas

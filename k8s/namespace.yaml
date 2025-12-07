@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: devsu-app
+  labels:
+    name: devsu-app
+    environment: production
+    app: devsu-app
+    # Pod Security Standards - using "baseline" for balance between security and compatibility
+    # For production, consider using "restricted" for maximum security
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted

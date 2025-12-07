@@ -1,0 +1,27 @@
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: devsu-app-quota
+  namespace: devsu-app
+  labels:
+    app: devsu-app
+spec:
+  hard:
+    # Limit total CPU requests in the namespace
+    requests.cpu: "2"
+    # Limit total CPU limits in the namespace
+    limits.cpu: "4"
+    # Limit total memory requests in the namespace
+    requests.memory: 4Gi
+    # Limit total memory limits in the namespace
+    limits.memory: 8Gi
+    # Limit number of pods
+    pods: "10"
+    # Limit number of persistent volume claims
+    persistentvolumeclaims: "5"
+    # Limit number of services
+    services: "5"
+    # Limit number of secrets
+    secrets: "10"
+    # Limit number of configmaps
+    configmaps: "10"

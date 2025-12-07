@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: devsu-app-config
+  namespace: devsu-app-int
+  labels:
+    app: devsu-app
+    environment: int
+data:
+  DEBUG: "False"  # No debug in integration
+  DATABASE_NAME: "/app/data/db.sqlite3"
+  LANGUAGE_CODE: "en-us"
+  TIME_ZONE: "UTC"
+  ALLOWED_HOSTS: "localhost,127.0.0.1,*"
+  DJANGO_LOG_LEVEL: "INFO"  # Standard logging
+  APP_PORT: "8000"
+  WORKERS: "2"  # Standard workers

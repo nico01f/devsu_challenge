@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: devsu-app-config
+  namespace: devsu-app
+  labels:
+    app: devsu-app
+data:
+  DEBUG: "False"  # False en producción, True solo en dev
+  DATABASE_NAME: "/app/data/db.sqlite3"  # Path absoluto para K8s volume
+  LANGUAGE_CODE: "en-us"
+  TIME_ZONE: "UTC"  # UTC es estándar, cambiar si necesito otra zona
+  ALLOWED_HOSTS: "localhost,127.0.0.1,*"  # El * es solo para desarrollo
+  DJANGO_LOG_LEVEL: "INFO"  # INFO por defecto, cambiar a WARNING en prod si hay mucho log
+  APP_PORT: "8000"
+  WORKERS: "2"  # 2 workers funciona bien, ajustar según carga

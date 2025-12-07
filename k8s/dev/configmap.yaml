@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: devsu-app-config
+  namespace: devsu-app-dev
+  labels:
+    app: devsu-app
+    environment: dev
+data:
+  DEBUG: "True"  # Enable debug in dev
+  DATABASE_NAME: "/app/data/db.sqlite3"
+  LANGUAGE_CODE: "en-us"
+  TIME_ZONE: "UTC"
+  ALLOWED_HOSTS: "localhost,127.0.0.1,*"
+  DJANGO_LOG_LEVEL: "DEBUG"  # Verbose logging in dev
+  APP_PORT: "8000"
+  WORKERS: "1"  # Fewer workers in dev

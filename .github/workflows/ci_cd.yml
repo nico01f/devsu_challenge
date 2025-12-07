@@ -1,0 +1,460 @@
+name: CI/CD Pipeline
+
+# Pipeline que corre en push y PRs
+# En PRs solo hace build/test, en push también deploya
+on:
+  push:
+    branches:
+      - main
+      - develop
+  pull_request:
+    branches:
+      - main
+      - develop
+
+env:
+  PYTHON_VERSION: '3.11'  # Usar 3.11 que es la versión del proyecto
+  DOCKER_REGISTRY: docker.io  # Docker Hub por ahora, podría cambiar a ECR después
+  IMAGE_NAME: devsu-demo-devops-python
+
+jobs:
+  build:
+    name: Build and Validate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Cache pip dependencies
+        # Cache de pip para hacer builds más rápidos
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-${{ hashFiles('**/requirements.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-pip-
+
+      - name: Install dependencies
+        run: |
+          cd devsu-demo-devops-python
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Install development dependencies
+        # Dependencias de dev (pytest, pylint, etc)
+        run: |
+          pip install -r solution/requirements-dev.txt
+
+      - name: Validate code structure
+        # Verificar que el código Django esté bien estructurado
+        run: |
+          cd devsu-demo-devops-python
+          python manage.py check --deploy
+
+  test:
+    name: Unit Tests
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install dependencies
+        run: |
+          cd devsu-demo-devops-python
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Install development dependencies
+        run: |
+          pip install -r solution/requirements-dev.txt
+
+      - name: Run tests
+        # Ejecutar tests con pytest
+        # El -v es para output verbose, útil para ver qué tests corren
+        run: |
+          cd devsu-demo-devops-python
+          pytest api/tests.py -v
+
+      - name: Upload test results
+        # Subir resultados de tests (siempre, incluso si fallan)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: devsu-demo-devops-python/.pytest_cache
+          retention-days: 7  # Guardar por una semana
+
+  lint:
+    name: Static Code Analysis
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install development dependencies
+        run: |
+          pip install -r solution/requirements-dev.txt
+
+      - name: Run pylint
+        # Pylint para análisis estático
+        # El || true es para que no falle el pipeline si hay warnings
+        # TODO: hacer que falle si hay errores críticos
+        run: |
+          cd devsu-demo-devops-python
+          pylint api/ demo/ --rcfile=../solution/.pylintrc || true
+
+      - name: Run flake8
+        # Flake8 para verificar estilo de código
+        # También con || true para no bloquear el pipeline
+        run: |
+          cd devsu-demo-devops-python
+          flake8 api/ demo/ --config=../solution/.flake8 || true
+
+  coverage:
+    name: Code Coverage
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install dependencies
+        run: |
+          cd devsu-demo-devops-python
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Install development dependencies
+        run: |
+          pip install -r solution/requirements-dev.txt
+
+      - name: Run tests with coverage
+        # Ejecutar tests con coverage
+        # El --source='.' es para incluir todo el código
+        run: |
+          cd devsu-demo-devops-python
+          coverage run --source='.' --rcfile=../solution/.coveragerc -m pytest api/tests.py
+          coverage report --rcfile=../solution/.coveragerc
+          coverage xml --rcfile=../solution/.coveragerc  # XML para Codecov
+
+      - name: Upload coverage to Codecov
+        # Subir coverage a Codecov (opcional, no bloquea si falla)
+        uses: codecov/codecov-action@v4
+        with:
+          file: ./devsu-demo-devops-python/coverage.xml
+          flags: unittests
+          name: codecov-umbrella
+          fail_ci_if_error: false  # No fallar si Codecov tiene problemas
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: devsu-demo-devops-python/htmlcov/
+          retention-days: 30
+
+  docker-build:
+    name: Docker Build
+    runs-on: ubuntu-latest
+    needs: [test, lint, coverage]  # Solo build si pasan tests y lint
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        # Buildx para mejor cache y builds más rápidos
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Docker image
+        # Build de la imagen (sin push todavía)
+        uses: docker/build-push-action@v5
+        with:
+          context: .  # Context desde la raíz del repo
+          file: ./solution/Dockerfile
+          push: false  # No push todavía, solo build
+          tags: ${{ env.DOCKER_REGISTRY }}/${{ secrets.DOCKER_USERNAME }}/${{ env.IMAGE_NAME }}:latest
+          cache-from: type=gha  # Usar cache de GitHub Actions
+          cache-to: type=gha,mode=max
+          build-args: |
+            DEBIAN_FRONTEND=noninteractive  # Evitar prompts durante build
+
+      - name: Save Docker image
+        run: |
+          docker save ${{ env.DOCKER_REGISTRY }}/${{ secrets.DOCKER_USERNAME }}/${{ env.IMAGE_NAME }}:latest -o image.tar
+
+      - name: Upload Docker image
+        uses: actions/upload-artifact@v4
+        with:
+          name: docker-image
+          path: image.tar
+          retention-days: 1
+
+  docker-push:
+    name: Docker Push
+    runs-on: ubuntu-latest
+    needs: docker-build
+    # Solo push en push a main o develop, no en PRs
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop')
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to Docker Hub
+        # Login a Docker Hub con credenciales del secret
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+
+      - name: Build and push Docker image
+        # Build y push de la imagen
+        # Pusho tanto latest como el SHA del commit para tener versiones
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ./solution/Dockerfile
+          push: true
+          tags: |
+            ${{ env.DOCKER_REGISTRY }}/${{ secrets.DOCKER_USERNAME }}/${{ env.IMAGE_NAME }}:latest
+            ${{ env.DOCKER_REGISTRY }}/${{ secrets.DOCKER_USERNAME }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          build-args: |
+            DEBIAN_FRONTEND=noninteractive
+
+  security-scan:
+    name: Vulnerability Scan
+    runs-on: ubuntu-latest
+    needs: docker-build
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Download Docker image
+        # Descargar la imagen que se buildió antes
+        uses: actions/download-artifact@v4
+        with:
+          name: docker-image
+          path: .
+
+      - name: Load Docker image
+        # Cargar la imagen en el runner para escanearla
+        run: |
+          docker load -i image.tar
+
+      - name: Run Trivy vulnerability scanner
+        # Escanear con Trivy para vulnerabilidades
+        # Formato SARIF para GitHub Security
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: ${{ env.DOCKER_REGISTRY }}/${{ secrets.DOCKER_USERNAME }}/${{ env.IMAGE_NAME }}:latest
+          format: 'sarif'
+          output: 'trivy-results.sarif'
+
+      - name: Upload Trivy results to GitHub Security
+        # Subir resultados a GitHub Security tab
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: 'trivy-results.sarif'
+
+      - name: Run Trivy scan (table output)
+        # También mostrar resultados en formato tabla en los logs
+        # exit-code: '0' para que no falle el pipeline (solo muestra warnings)
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: ${{ env.DOCKER_REGISTRY }}/${{ secrets.DOCKER_USERNAME }}/${{ env.IMAGE_NAME }}:latest
+          format: 'table'
+          exit-code: '0'  # No fallar por vulnerabilidades, solo mostrar
+          ignore-unfixed: true  # Ignorar las que no tienen fix todavía
+
+  deploy-dev:
+    name: Deploy to Dev Environment
+    runs-on: ubuntu-latest
+    needs: [docker-build, security-scan]  # Esperar a que build y scan terminen
+    # Solo deployar en push a develop, no en PRs
+    if: github.event_name == 'push' && github.ref == 'refs/heads/develop'
+    environment: development
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up kubectl
+        # Instalar kubectl para poder hacer deploy
+        uses: azure/setup-kubectl@v3
+
+      - name: Configure AWS credentials
+        # Configurar credenciales de AWS para acceder a EKS
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ secrets.AWS_REGION }}
+
+      - name: Update kubeconfig for dev
+        # Actualizar kubeconfig para conectarse al cluster de dev
+        run: |
+          aws eks update-kubeconfig --name devsu-dev-eks-cluster --region ${{ secrets.AWS_REGION }}
+
+      - name: Deploy to Dev Environment
+        # Deployar a dev - aplico los manifests en orden
+        run: |
+          cd solution
+          ENV="dev"
+          NAMESPACE="devsu-app-${ENV}"
+          
+          # Aplicar recursos específicos del ambiente
+          kubectl apply -f k8s/${ENV}/namespace.yaml
+          kubectl apply -f k8s/${ENV}/service_account.yaml
+          kubectl apply -f k8s/${ENV}/rbac.yaml
+          kubectl apply -f k8s/${ENV}/resource_quota.yaml
+          kubectl apply -f k8s/${ENV}/limit_range.yaml
+          kubectl apply -f k8s/${ENV}/configmap.yaml
+          kubectl apply -f k8s/secret.yaml
+          kubectl apply -f k8s/${ENV}/deployment.yaml
+          kubectl apply -f k8s/service.yaml
+          kubectl apply -f k8s/ingress.yaml
+          kubectl apply -f k8s/${ENV}/hpa.yaml
+          kubectl apply -f k8s/network_policy.yaml
+          kubectl apply -f k8s/pdb.yaml
+
+      - name: Verify deployment
+        # Verificar que el deploy funcionó
+        # Timeout de 5m debería ser suficiente para dev
+        run: |
+          kubectl rollout status deployment/devsu-app -n devsu-app-dev --timeout=5m
+          kubectl get pods -n devsu-app-dev
+
+  deploy-int:
+    name: Deploy to Integration Environment
+    runs-on: ubuntu-latest
+    needs: [docker-push, security-scan]  # Esperar a que se haga push de la imagen
+    # Solo deployar en push a main (después de merge)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    environment: integration
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ secrets.AWS_REGION }}
+
+      - name: Set up kubectl
+        uses: azure/setup-kubectl@v3
+
+      - name: Update kubeconfig for int
+        run: |
+          aws eks update-kubeconfig --name devsu-int-eks-cluster --region ${{ secrets.AWS_REGION }}
+
+      - name: Deploy to Integration Environment
+        run: |
+          cd solution
+          ENV="int"
+          NAMESPACE="devsu-app-${ENV}"
+          
+          # Apply environment-specific resources
+          kubectl apply -f k8s/${ENV}/namespace.yaml
+          kubectl apply -f k8s/${ENV}/service_account.yaml
+          kubectl apply -f k8s/${ENV}/rbac.yaml
+          kubectl apply -f k8s/${ENV}/resource_quota.yaml
+          kubectl apply -f k8s/${ENV}/limit_range.yaml
+          kubectl apply -f k8s/${ENV}/configmap.yaml
+          kubectl apply -f k8s/secret.yaml
+          kubectl apply -f k8s/${ENV}/deployment.yaml
+          kubectl apply -f k8s/service.yaml
+          kubectl apply -f k8s/ingress.yaml
+          kubectl apply -f k8s/${ENV}/hpa.yaml
+          kubectl apply -f k8s/network_policy.yaml
+          kubectl apply -f k8s/pdb.yaml
+
+      - name: Verify deployment
+        # Verificar deploy en int - timeout más largo porque puede tardar más
+        run: |
+          kubectl rollout status deployment/devsu-app -n devsu-app-int --timeout=10m
+          kubectl get pods -n devsu-app-int
+          kubectl get services -n devsu-app-int
+          kubectl get ingress -n devsu-app-int
+
+  deploy-prod:
+    name: Deploy to Production Environment
+    runs-on: ubuntu-latest
+    needs: [docker-push, security-scan]
+    # Deploy a prod también en push a main (después de int)
+    # TODO: agregar aprobación manual para prod
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    environment: production
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ secrets.AWS_REGION }}
+
+      - name: Set up kubectl
+        uses: azure/setup-kubectl@v3
+
+      - name: Update kubeconfig for prod
+        run: |
+          aws eks update-kubeconfig --name devsu-prod-eks-cluster --region ${{ secrets.AWS_REGION }}
+
+      - name: Deploy to Production Environment
+        run: |
+          cd solution
+          ENV="prod"
+          NAMESPACE="devsu-app-${ENV}"
+          
+          # Apply environment-specific resources
+          kubectl apply -f k8s/${ENV}/namespace.yaml
+          kubectl apply -f k8s/${ENV}/service_account.yaml
+          kubectl apply -f k8s/${ENV}/rbac.yaml
+          kubectl apply -f k8s/${ENV}/resource_quota.yaml
+          kubectl apply -f k8s/${ENV}/limit_range.yaml
+          kubectl apply -f k8s/${ENV}/configmap.yaml
+          kubectl apply -f k8s/secret.yaml
+          kubectl apply -f k8s/${ENV}/deployment.yaml
+          kubectl apply -f k8s/service.yaml
+          kubectl apply -f k8s/ingress.yaml
+          kubectl apply -f k8s/${ENV}/hpa.yaml
+          kubectl apply -f k8s/network_policy.yaml
+          kubectl apply -f k8s/pdb.yaml
+
+      - name: Verify deployment
+        # Verificar deploy en prod - mismo timeout que int
+        # TODO: agregar health check después del deploy
+        run: |
+          kubectl rollout status deployment/devsu-app -n devsu-app-prod --timeout=10m
+          kubectl get pods -n devsu-app-prod
+          kubectl get services -n devsu-app-prod
+          kubectl get ingress -n devsu-app-prod

@@ -1,0 +1,113 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: devsu-app
+  namespace: devsu-app
+  labels:
+    app: devsu-app
+    version: v1
+spec:
+  # Starting with 2 replicas for HA - HPA will scale based on load
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0  # Don't allow downtime during updates
+  selector:
+    matchLabels:
+      app: devsu-app
+  template:
+    metadata:
+      labels:
+        app: devsu-app
+        version: v1
+    spec:
+      # ServiceAccount for IRSA (IAM Roles for Service Accounts)
+      serviceAccountName: devsu-app-sa
+      securityContext:
+        # Security best practice - don't run as root
+        runAsNonRoot: true
+        runAsUser: 1000
+        fsGroup: 1000
+      containers:
+      - name: devsu-app
+        securityContext:
+          # Container-level security context
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: false  # Set to true if app doesn't need to write to root filesystem
+          runAsNonRoot: true
+          runAsUser: 1000
+          capabilities:
+            drop:
+              - ALL
+        # TODO: Replace YOUR_DOCKER_USERNAME with your actual Docker Hub username
+        # Or use a private registry like AWS ECR in production
+        image: localhost/devsu-demo-devops-python:latest
+        imagePullPolicy: IfNotPresent  # Always pull latest for now, could use IfNotPresent in prod
+        ports:
+        - containerPort: 8000
+          name: http
+          protocol: TCP
+        env:
+        - name: DJANGO_SECRET_KEY
+          valueFrom:
+            secretKeyRef:
+              name: devsu-app-secret
+              key: DJANGO_SECRET_KEY
+        - name: DEBUG
+          valueFrom:
+            configMapKeyRef:
+              name: devsu-app-config
+              key: DEBUG
+        - name: DATABASE_NAME
+          valueFrom:
+            configMapKeyRef:
+              name: devsu-app-config
+              key: DATABASE_NAME
+        - name: ALLOWED_HOSTS
+          valueFrom:
+            configMapKeyRef:
+              name: devsu-app-config
+              key: ALLOWED_HOSTS
+        - name: DJANGO_LOG_LEVEL
+          valueFrom:
+            configMapKeyRef:
+              name: devsu-app-config
+              key: DJANGO_LOG_LEVEL
+        resources:
+          # These are conservative values - adjust based on actual usage
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            cpu: 500m
+            memory: 512Mi  # Should be enough for Django + SQLite, but monitor this
+        livenessProbe:
+          # Check if the app is still alive - restart if it fails
+          httpGet:
+            path: /api/health/
+            port: 8000
+          initialDelaySeconds: 30  # Give time for migrations on first start
+          periodSeconds: 10
+          timeoutSeconds: 5
+          successThreshold: 1
+          failureThreshold: 3
+        readinessProbe:
+          # Check if the app is ready to serve traffic
+          httpGet:
+            path: /api/health/
+            port: 8000
+          initialDelaySeconds: 10  # Shorter than liveness since we want traffic ASAP
+          periodSeconds: 5
+          timeoutSeconds: 3
+          successThreshold: 1
+          failureThreshold: 3
+        volumeMounts:
+        - name: data-volume
+          mountPath: /app/data
+      volumes:
+      # Using emptyDir for now (SQLite) - in production, use PersistentVolume for data persistence
+      - name: data-volume
+        emptyDir: {}
+      restartPolicy: Always

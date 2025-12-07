@@ -110,47 +110,45 @@ resource "aws_iam_role_policy" "app_cloudwatch_logs" {
   })
 }
 
-# IAM Role for EBS CSI Driver (opcional - comentado para evitar dependencias circulares)
-# El módulo EKS creará este role automáticamente cuando se habilite el addon aws-ebs-csi-driver
-# Si necesitas un role explícito con más control, puedes descomentar esto y actualizar el addon después
-# 
-# resource "aws_iam_role" "ebs_csi_driver" {
-#   count = var.enable_ebs_csi_driver ? 1 : 0
-#   
-#   name = "devsu-${var.environment}-ebs-csi-driver-role"
-# 
-#   depends_on = [module.eks]
-# 
-#   assume_role_policy = jsonencode({
-#     Version = "2012-10-17"
-#     Statement = [
-#       {
-#         Effect = "Allow"
-#         Principal = {
-#           Federated = module.eks.oidc_provider_arn
-#         }
-#         Action = "sts:AssumeRoleWithWebIdentity"
-#         Condition = {
-#           StringEquals = {
-#             "${replace(module.eks.oidc_provider_arn, "/^(.*provider/)/", "")}:sub" = "system:serviceaccount:kube-system:ebs-csi-controller-sa"
-#             "${replace(module.eks.oidc_provider_arn, "/^(.*provider/)/", "")}:aud" = "sts.amazonaws.com"
-#           }
-#         }
-#       }
-#     ]
-#   })
-# 
-#   tags = merge(
-#     local.common_tags,
-#     {
-#       Name = "devsu-${var.environment}-ebs-csi-driver-role"
-#     }
-#   )
-# }
-# 
-# resource "aws_iam_role_policy_attachment" "ebs_csi_driver" {
-#   count = var.enable_ebs_csi_driver ? 1 : 0
-#   
-#   role       = aws_iam_role.ebs_csi_driver[0].name
-#   policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonEBSCSIDriverPolicy"
-# }
+# IAM Role for EBS CSI Driver
+# Se crea manualmente para poder usar un recurso aws_eks_addon separado con timeouts explícitos
+resource "aws_iam_role" "ebs_csi_driver" {
+  count = var.enable_ebs_csi_driver ? 1 : 0
+  
+  name = "devsu-${var.environment}-ebs-csi-driver-role"
+
+  depends_on = [module.eks]
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Principal = {
+          Federated = module.eks.oidc_provider_arn
+        }
+        Action = "sts:AssumeRoleWithWebIdentity"
+        Condition = {
+          StringEquals = {
+            "${replace(module.eks.oidc_provider_arn, "/^(.*provider/)/", "")}:sub" = "system:serviceaccount:kube-system:ebs-csi-controller-sa"
+            "${replace(module.eks.oidc_provider_arn, "/^(.*provider/)/", "")}:aud" = "sts.amazonaws.com"
+          }
+        }
+      }
+    ]
+  })
+
+  tags = merge(
+    local.common_tags,
+    {
+      Name = "devsu-${var.environment}-ebs-csi-driver-role"
+    }
+  )
+}
+
+resource "aws_iam_role_policy_attachment" "ebs_csi_driver" {
+  count = var.enable_ebs_csi_driver ? 1 : 0
+  
+  role       = aws_iam_role.ebs_csi_driver[0].name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonEBSCSIDriverPolicy"
+}

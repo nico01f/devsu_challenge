@@ -106,18 +106,12 @@ module "eks" {
       }
       vpc-cni = {
         most_recent = true
+        # vpc-cni debe instalarse antes de los node groups para que los nodos se unan correctamente
+        before_compute = true
       }
-    },
-    # EBS CSI Driver - opcional porque a veces falla por timeout
-    # Dejamos que el módulo EKS cree el IAM role automáticamente para evitar dependencias circulares
-    # Si necesitas el role explícito, puedes crearlo después y actualizar el addon
-    var.enable_ebs_csi_driver ? {
-      aws-ebs-csi-driver = {
-        most_recent = true
-        # No especificamos service_account_role_arn para que el módulo lo cree automáticamente
-        # Esto evita el ciclo de dependencias
-      }
-    } : {}
+    }
+    # EBS CSI Driver se maneja como recurso separado para poder configurar timeouts explícitos
+    # Ver recurso aws_eks_addon.ebs_csi_driver más abajo
   )
 
   # Using static tags to avoid for_each issues with dynamic values
@@ -201,4 +195,45 @@ resource "aws_iam_role_policy" "cluster_autoscaler" {
       }
     ]
   })
+}
+
+# EBS CSI Driver Add-on con timeouts explícitos
+# Se crea como recurso separado para poder configurar timeouts más largos y evitar errores de timeout
+data "aws_eks_addon_version" "ebs_csi_driver" {
+  count = var.enable_ebs_csi_driver ? 1 : 0
+
+  addon_name         = "aws-ebs-csi-driver"
+  kubernetes_version = module.eks.cluster_version
+  most_recent         = true
+}
+
+resource "aws_eks_addon" "ebs_csi_driver" {
+  count = var.enable_ebs_csi_driver ? 1 : 0
+
+  cluster_name             = module.eks.cluster_name
+  addon_name               = "aws-ebs-csi-driver"
+  addon_version            = data.aws_eks_addon_version.ebs_csi_driver[0].version
+  service_account_role_arn = aws_iam_role.ebs_csi_driver[0].arn
+
+  # Configurar timeouts más largos para evitar errores durante la creación
+  # El timeout por defecto es 20 minutos, aumentamos a 40 minutos
+  timeouts {
+    create = "40m"
+    update = "40m"
+    delete = "20m"
+  }
+
+  # Asegurar que el cluster y los node groups estén listos antes de instalar el add-on
+  depends_on = [
+    module.eks,
+    aws_iam_role.ebs_csi_driver,
+    aws_iam_role_policy_attachment.ebs_csi_driver
+  ]
+
+  tags = merge(
+    local.common_tags,
+    {
+      Name = "aws-ebs-csi-driver"
+    }
+  )
 }

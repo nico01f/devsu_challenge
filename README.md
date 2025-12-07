@@ -2,19 +2,8 @@
 
 Infraestructura y pipeline CI/CD para desplegar la aplicación Django en Kubernetes.
 
-## Índice
 
-
-## Inicio Rápido
-
-### Prerrequisitos
-
-- Docker 20.10+
-- kubectl 1.28+
-- Python 3.11+
-- Terraform 1.5+ (solo si usas IaC)
-- AWS CLI (solo si usas EKS)
-- Jenkins 2.400+ (solo si usas CI/CD)
+# Inicio rapido
 
 ### Local con Minikube
 
@@ -118,15 +107,38 @@ kubectl logs -f deployment/devsu-app -n devsu-app
 
 ### Recursos Incluidos
 
-- **Deployment**: 2 réplicas, rolling updates
-- **Service**: ClusterIP
-- **Ingress**: HTTP/HTTPS (requiere Ingress Controller)
-- **HPA**: Auto-escalado (CPU/memoria, 2-10 pods)
-- **ConfigMap/Secret**: Variables de entorno
-- **RBAC**: Roles y permisos
-- **Network Policy**: Políticas de red
-- **Pod Disruption Budget**: Disponibilidad durante updates
-- **Limit Range / Resource Quota**: Límites por namespace
+La solución incluye los siguientes recursos de Kubernetes para un despliegue productivo:
+
+#### Estructura de Archivos
+
+```
+k8s/
+├── namespace.yaml             
+├── secret.yaml                
+├── configmap.yaml             
+├── deployment.yaml            
+├── deployment.yaml.local      
+├── service.yaml               
+├── ingress.yaml               
+├── hpa.yaml                   
+├── rbac.yaml                  
+├── service_account.yaml       
+├── network_policy.yaml        
+├── pdb.yaml                   
+├── pod_security_standards.yaml
+├── limit_range.yaml           
+├── resource_quota.yaml        
+├── affinity.yaml              
+└── {dev,int,prod}/            
+    ├── namespace.yaml
+    ├── configmap.yaml
+    ├── deployment.yaml
+    ├── hpa.yaml
+    ├── rbac.yaml
+    ├── service_account.yaml
+    ├── limit_range.yaml
+    └── resource_quota.yaml
+```
 
 ### Escalamiento
 
@@ -142,24 +154,10 @@ kubectl scale deployment devsu-app --replicas=5 -n devsu-app
 
 ## CI/CD Pipeline
 
-El `Jenkinsfile` ejecuta estos stages:
-
-1. **Checkout**: Código del repo
-2. **Code Build**: Validación sintaxis Python
-3. **Setup Environment**: venv + dependencias
-4. **Unit Tests**: Tests de Django
-5. **Static Analysis**: Pylint, Flake8, Bandit
-6. **Code Coverage**: Mínimo 70%
-7. **Docker Build**: Construcción de imagen
-8. **Docker Push**: Push al registry (solo main/develop/master)
-9. **Vulnerability Scan**: Trivy (opcional)
-10. **Kubernetes Deployment**: Deploy automático
+El `Jenkinsfile` ejecuta los tests indicados, pero no fue implemetado en un ambeinte real, debido que se enfocó en hacer la ifnra que es lo mas grande, y el jenkins file se ha creado solo para demostrar conocimiento.
 
 ### Setup Jenkins
 
-#### Plugins Requeridos
-
-Pipeline, Docker Pipeline, Kubernetes, Credentials Binding, HTML Publisher, Cobertura, AnsiColor, Timestamps
 
 #### Credenciales
 
@@ -300,67 +298,372 @@ cd terraform/environments/prod
 terraform init && terraform plan && terraform apply
 ```
 
+### Outputs Importantes
 
-## Operaciones Comunes
-
-### Health Check
-
-```bash
-curl http://localhost:8000/api/health/
-kubectl get pods -n devsu-app
-kubectl logs -f deployment/devsu-app -n devsu-app
-```
-
-### Rollback
+Después de aplicar Terraform, puedes obtener información importante:
 
 ```bash
-# Historial
-kubectl rollout history deployment/devsu-app -n devsu-app
+# Obtener nombre del cluster EKS
+terraform output eks_cluster_name
 
-# Rollback anterior
-kubectl rollout undo deployment/devsu-app -n devsu-app
+# Obtener URL del repositorio ECR
+terraform output ecr_repository_url
 
-# Rollback específico
-kubectl rollout undo deployment/devsu-app -n devsu-app --to-revision=2
+# Obtener región AWS
+terraform output aws_region
+
+# Obtener VPC ID
+terraform output vpc_id
 ```
 
-### Limpiar
+## Diagramas
+
+### Arquitectura Completa
+
+```mermaid
+graph TB
+    subgraph Developer["👨‍💻 Developer"]
+        Code["Código Fuente<br/>Git Repository"]
+    end
+    
+    subgraph CI_CD["🔄 CI/CD Pipeline (Jenkins)"]
+        Checkout["1. Checkout"]
+        Build["2. Code Build"]
+        Test["3. Unit Tests"]
+        Analysis["4. Static Analysis"]
+        Coverage["5. Code Coverage"]
+        DockerBuild["6. Docker Build"]
+        DockerPush["7. Docker Push"]
+        Scan["8. Vulnerability Scan"]
+        Deploy["9. K8s Deploy"]
+    end
+    
+    subgraph AWS["☁️ AWS Cloud"]
+        subgraph ECR["ECR Registry"]
+            Image["Docker Image<br/>devsu-demo-devops-python"]
+        end
+        
+        subgraph EKS["Amazon EKS"]
+            subgraph Cluster["EKS Cluster"]
+                subgraph Namespace["Namespace: devsu-app"]
+                    Ingress["Ingress<br/>nginx"]
+                    Service["Service<br/>ClusterIP"]
+                    HPA["HPA<br/>Auto-scaling"]
+                    Deployment["Deployment<br/>2+ replicas"]
+                    Pod1["Pod 1<br/>Django App"]
+                    Pod2["Pod 2<br/>Django App"]
+                    PodN["Pod N<br/>Django App"]
+                end
+            end
+        end
+        
+        subgraph VPC["VPC"]
+            Subnets["Private Subnets"]
+            NAT["NAT Gateway"]
+        end
+    end
+    
+    subgraph Users["👥 End Users"]
+        Browser["Navegador Web"]
+    end
+    
+    Code -->|"git push"| Checkout
+    Checkout --> Build
+    Build --> Test
+    Test --> Analysis
+    Analysis --> Coverage
+    Coverage --> DockerBuild
+    DockerBuild --> DockerPush
+    DockerPush --> Image
+    DockerPush --> Scan
+    Scan --> Deploy
+    Deploy --> Cluster
+    
+    Image -->|"Pull"| Pod1
+    Image -->|"Pull"| Pod2
+    Image -->|"Pull"| PodN
+    
+    Deployment --> Pod1
+    Deployment --> Pod2
+    Deployment --> PodN
+    HPA --> Deployment
+    Service --> Pod1
+    Service --> Pod2
+    Service --> PodN
+    Ingress --> Service
+    
+    Browser -->|"HTTPS"| Ingress
+    
+    Cluster --> VPC
+    VPC --> NAT
+    
+    style Developer fill:#4a90e2,color:#fff
+    style CI_CD fill:#2496ed,color:#fff
+    style AWS fill:#ff9900,color:#fff
+    style EKS fill:#7b2ff7,color:#fff
+    style Users fill:#2ecc71,color:#fff
+```
+
+### Flujo del Pipeline CI/CD
+
+```mermaid
+flowchart TD
+    Start([Inicio: Git Push]) --> Checkout[Checkout Code]
+    Checkout --> CodeBuild{Code Build<br/>Validación Sintaxis}
+    CodeBuild -->|Error| Fail1[❌ Pipeline Falla]
+    CodeBuild -->|OK| SetupEnv[Setup Environment<br/>venv + dependencias]
+    SetupEnv --> UnitTests{Unit Tests<br/>Django Tests}
+    UnitTests -->|Falla| Fail2[❌ Pipeline Falla]
+    UnitTests -->|Pasa| StaticAnalysis[Static Analysis<br/>Pylint, Flake8, Bandit]
+    StaticAnalysis --> Coverage{Code Coverage<br/>Mínimo 70%}
+    Coverage -->|Bajo| Fail3[❌ Pipeline Falla]
+    Coverage -->|OK| DockerBuild[Docker Build<br/>Construir Imagen]
+    DockerBuild --> BranchCheck{Branch?}
+    BranchCheck -->|main/develop/master| DockerPush[Docker Push<br/>ECR/Docker Hub]
+    BranchCheck -->|feature/PR| SkipPush[⏭️ Skip Push]
+    DockerPush --> VulnScan[Vulnerability Scan<br/>Trivy]
+    SkipPush --> End1[✅ Pipeline Completo<br/>Sin Deploy]
+    VulnScan --> K8sDeploy{Kubernetes Deploy<br/>EKS}
+    K8sDeploy -->|Error| Fail4[❌ Deploy Falla]
+    K8sDeploy -->|OK| Success[✅ Deploy Exitoso]
+    Success --> End2([Fin])
+    Fail1 --> End3([Fin con Error])
+    Fail2 --> End3
+    Fail3 --> End3
+    Fail4 --> End3
+    End1 --> End2
+    
+    style Start fill:#4a90e2,color:#fff
+    style Success fill:#2ecc71,color:#fff
+    style Fail1 fill:#e74c3c,color:#fff
+    style Fail2 fill:#e74c3c,color:#fff
+    style Fail3 fill:#e74c3c,color:#fff
+    style Fail4 fill:#e74c3c,color:#fff
+```
+
+### Infraestructura AWS
+
+```mermaid
+graph TB
+    subgraph Internet["🌐 Internet"]
+        Users["Usuarios"]
+    end
+    
+    subgraph AWS["☁️ AWS Account"]
+        subgraph Region["Region: us-east-1"]
+            subgraph VPC["VPC: devsu-{env}-vpc<br/>CIDR: 10.{env}.0.0/16"]
+                subgraph PublicSubnets["Public Subnets<br/>AZ-a, AZ-b"]
+                    IGW["Internet Gateway"]
+                    NAT["NAT Gateway"]
+                end
+                
+                subgraph PrivateSubnets["Private Subnets<br/>AZ-a, AZ-b"]
+                    subgraph EKS["EKS Cluster<br/>devsu-{env}-eks-cluster"]
+                        ControlPlane["Control Plane<br/>Managed by AWS"]
+                        
+                        subgraph NodeGroup["Node Group"]
+                            Node1["Worker Node 1<br/>t3.small"]
+                            Node2["Worker Node 2<br/>t3.small"]
+                        end
+                        
+                        subgraph K8sResources["K8s Resources"]
+                            Ingress["Ingress Controller<br/>nginx"]
+                            AppDeployment["Deployment<br/>devsu-app"]
+                            AppService["Service"]
+                        end
+                    end
+                end
+                
+                subgraph ECR["ECR Registry"]
+                    Repo["Repository<br/>devsu-demo-devops-python"]
+                end
+            end
+        end
+    end
+    
+    subgraph Jenkins["🔄 Jenkins Server"]
+        Pipeline["Jenkins Pipeline"]
+    end
+    
+    Users -->|"HTTPS"| IGW
+    IGW --> Ingress
+    Ingress --> AppService
+    AppService --> AppDeployment
+    AppDeployment --> Node1
+    AppDeployment --> Node2
+    
+    Pipeline -->|"1. Build & Push"| Repo
+    Pipeline -->|"2. Deploy"| ControlPlane
+    ControlPlane --> NodeGroup
+    
+    Node1 -->|"Pull Image"| Repo
+    Node2 -->|"Pull Image"| Repo
+    
+    NodeGroup --> NAT
+    NAT --> IGW
+    
+    style AWS fill:#ff9900,color:#fff
+    style VPC fill:#7b2ff7,color:#fff
+    style EKS fill:#7b2ff7,color:#fff
+    style Jenkins fill:#2496ed,color:#fff
+    style Internet fill:#2ecc71,color:#fff
+```
+
+
+
+### AWS Certificate Manager (ACM) con ALB
+
+Si usas AWS Application Load Balancer Controller:
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: devsu-app-ingress
+  namespace: devsu-app
+  annotations:
+    alb.ingress.kubernetes.io/certificate-arn: "arn:aws:acm:us-east-1:123456789:certificate/abc123"
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}, {"HTTPS": 443}]'
+    alb.ingress.kubernetes.io/ssl-redirect: "443"
+spec:
+  ingressClassName: alb
+  rules:
+  - host: devsu-app.example.com
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: devsu-app-service
+            port:
+              number: 80
+```
+
+**Obtener certificado en ACM:**
 
 ```bash
-# Namespace completo
-kubectl delete namespace devsu-app
+# Solicitar certificado público en ACM
+aws acm request-certificate \
+  --domain-name devsu-app.example.com \
+  --validation-method DNS \
+  --region us-east-1
 
-# Recursos específicos
-kubectl delete deployment devsu-app -n devsu-app
-kubectl delete service devsu-app -n devsu-app
-
-# Imágenes Docker
-docker image prune -f
-docker rmi devsu-demo-devops-python:latest
-
-# Infraestructura
-cd solution/terraform/environments/dev
-terraform destroy
+# Obtener ARN del certificado
+aws acm list-certificates --region us-east-1
 ```
 
-### Verificar Estado
+### Opción 3: Certificado Auto-firmado (Solo Desarrollo)
 
 ```bash
-# AWS
-aws sts get-caller-identity
-aws eks list-clusters --region us-east-1
+# Generar certificado auto-firmado
+openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
+  -keyout tls.key -out tls.crt \
+  -subj "/CN=devsu-app.local"
 
-# Terraform
-cd solution/terraform/environments/dev
-terraform state list
-terraform show
-
-# Kubernetes
-kubectl cluster-info
-kubectl get nodes
-kubectl get events -n devsu-app --sort-by='.lastTimestamp'
-kubectl top pods -n devsu-app  # requiere metrics-server
+# Crear secret en Kubernetes
+kubectl create secret tls devsu-app-tls \
+  --cert=tls.crt --key=tls.key \
+  -n devsu-app
 ```
+
+Luego configura el Ingress para usar este secret.
+
+## DNS y Acceso Público
+
+### Configuración de DNS
+
+Para hacer la aplicación accesible públicamente, necesitas:
+
+1. **Obtener la IP del Load Balancer:**
+
+```bash
+# Para Ingress con nginx
+kubectl get ingress devsu-app-ingress -n devsu-app
+
+# Para ALB (AWS)
+kubectl get ingress devsu-app-ingress -n devsu-app -o jsonpath='{.status.loadBalancer.ingress[0].hostname}'
+```
+
+2. **Configurar registro DNS:**
+
+**Opción A: Registro A (IPv4)**
+```
+devsu-app.example.com  A  34.123.45.67
+```
+
+**Opción B: CNAME (si usas ALB)**
+```
+devsu-app.example.com  CNAME  k8s-devsuapp-xxxxx.us-east-1.elb.amazonaws.com
+```
+
+3. **Verificar DNS:**
+
+```bash
+# Verificar resolución DNS
+nslookup devsu-app.example.com
+dig devsu-app.example.com
+
+# Verificar conectividad
+curl -I https://devsu-app.example.com/api/health/
+```
+
+### Configuración en Terraform (Opcional)
+
+Puedes agregar Route53 en Terraform para automatizar DNS:
+
+```hcl
+# terraform/modules/dns/main.tf
+resource "aws_route53_zone" "main" {
+  name = var.domain_name
+}
+
+resource "aws_route53_record" "app" {
+  zone_id = aws_route53_zone.main.zone_id
+  name    = "devsu-app.${var.domain_name}"
+  type    = "A"
+  
+  alias {
+    name                   = var.alb_dns_name
+    zone_id                = var.alb_zone_id
+    evaluate_target_health = true
+  }
+}
+```
+
+### Acceso Local (Minikube)
+
+Para desarrollo local con Minikube:
+
+```bash
+# Habilitar ingress addon
+minikube addons enable ingress
+
+# Obtener IP de minikube
+minikube ip
+
+# Agregar a /etc/hosts (Linux/Mac) o C:\Windows\System32\drivers\etc\hosts (Windows)
+echo "$(minikube ip) devsu-app.local" | sudo tee -a /etc/hosts
+
+# Acceder
+curl http://devsu-app.local/api/health/
+```
+
+### Verificación de Acceso
+
+```bash
+# Health check público
+curl https://devsu-app.example.com/api/health/
+
+# Crear usuario
+curl -X POST https://devsu-app.example.com/api/users/ \
+  -H "Content-Type: application/json" \
+  -d '{"name": "Test User", "dni": "12345678"}'
+
+# Listar usuarios
+curl https://devsu-app.example.com/api/users/
+```
+
 
 ## Seguridad
 
